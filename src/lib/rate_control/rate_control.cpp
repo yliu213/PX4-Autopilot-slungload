@@ -68,21 +68,51 @@ void RateControl::setNegativeSaturationFlag(size_t axis, bool is_saturated)
 	}
 }
 
-Vector3f RateControl::update(const Vector3f &rate, const Vector3f &rate_sp, const Vector3f &angular_accel,
-			     const float dt, const bool landed)
+// Vector3f RateControl::update(const Vector3f &rate, const Vector3f &rate_sp, const Vector3f &angular_accel,
+// 			     const float dt, const bool landed)
+// {
+// 	// angular rates error
+// 	Vector3f rate_error = rate_sp - rate;
+
+// 	// PID control with feed forward
+// 	const Vector3f torque = _gain_p.emult(rate_error) + _rate_int - _gain_d.emult(angular_accel) + _gain_ff.emult(rate_sp);
+
+// 	// update integral only if we are not landed
+// 	if (!landed) {
+// 		updateIntegral(rate_error, dt);
+// 	}
+
+// 	return torque;
+// }
+
+Vector3f RateControl::update(
+    const Vector3f &rate,
+    const Vector3f &rate_sp,
+    const Vector3f &angular_accel,
+    const float dt,
+    const bool landed,
+    const Vector3f &offset_rate)
 {
-	// angular rates error
-	Vector3f rate_error = rate_sp - rate;
+    // Integral error: physical rate tracking
+    Vector3f rate_error_i = rate_sp - rate;
 
-	// PID control with feed forward
-	const Vector3f torque = _gain_p.emult(rate_error) + _rate_int - _gain_d.emult(angular_accel) + _gain_ff.emult(rate_sp);
+    // Proportional error: offset-aware compensation
+    const Vector3f rate_error_p =
+        rate_error_i + offset_rate;
 
-	// update integral only if we are not landed
-	if (!landed) {
-		updateIntegral(rate_error, dt);
-	}
+    // PID control with offset compensation
+    const Vector3f torque =
+          _gain_p.emult(rate_error_p)
+        + _rate_int
+        - _gain_d.emult(angular_accel)
+        + _gain_ff.emult(rate_sp);
 
-	return torque;
+    // Integrate only the nominal tracking error
+    if (!landed) {
+        updateIntegral(rate_error_i, dt);
+    }
+
+    return torque;
 }
 
 void RateControl::updateIntegral(Vector3f &rate_error, const float dt)

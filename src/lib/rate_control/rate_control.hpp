@@ -93,8 +93,15 @@ public:
 	 * @param dt desired vehicle angular rate setpoint
 	 * @return [-1,1] normalized torque vector to apply to the vehicle
 	 */
-	matrix::Vector3f update(const matrix::Vector3f &rate, const matrix::Vector3f &rate_sp,
-				const matrix::Vector3f &angular_accel, const float dt, const bool landed);
+	// matrix::Vector3f update(const matrix::Vector3f &rate, const matrix::Vector3f &rate_sp,
+	// 			const matrix::Vector3f &angular_accel, const float dt, const bool landed);
+	matrix::Vector3f update(
+		const matrix::Vector3f &rate,
+		const matrix::Vector3f &rate_sp,
+		const matrix::Vector3f &angular_accel,
+		const float dt,
+		const bool landed,
+		const matrix::Vector3f &offset_rate = matrix::Vector3f{});
 
 	/**
 	 * Set the integral term to 0 to prevent windup

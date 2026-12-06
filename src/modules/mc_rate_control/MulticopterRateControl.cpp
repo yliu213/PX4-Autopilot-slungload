@@ -182,7 +182,43 @@ MulticopterRateControl::Run()
 				_rates_setpoint(1) = PX4_ISFINITE(vehicle_rates_setpoint.pitch) ? vehicle_rates_setpoint.pitch : rates(1);
 				_rates_setpoint(2) = PX4_ISFINITE(vehicle_rates_setpoint.yaw)   ? vehicle_rates_setpoint.yaw   : rates(2);
 				_thrust_setpoint = Vector3f(vehicle_rates_setpoint.thrust_body);
+				_nominal_rate_timestamp = vehicle_rates_setpoint.timestamp;
 			}
+		}
+
+		// Receive latest offset-rate compensation
+		_offset_rate_setpoint_sub.update(&_offset_rate_sp);
+		// Default: original PX4 controller behavior
+		Vector3f offset_rate{};
+		// Enable compensation only in armed offboard rate mode
+		const bool offboard_rate_active =
+		_vehicle_control_mode.flag_armed
+		&& _vehicle_control_mode.flag_control_offboard_enabled
+		&& _vehicle_control_mode.flag_control_rates_enabled
+		&& !_vehicle_control_mode.flag_control_attitude_enabled
+		&& !_vehicle_control_mode.flag_control_manual_enabled;
+		const uint64_t t_now = hrt_absolute_time();
+		// Reject stale commands (100 ms)
+		constexpr uint64_t timeout_us = 100000;
+		const bool offset_fresh =
+		_offset_rate_sp.timestamp > 0
+		&& _offset_rate_sp.timestamp <= t_now
+		&& t_now - _offset_rate_sp.timestamp < timeout_us;
+		const bool nominal_fresh =
+		_nominal_rate_timestamp > 0
+		&& _nominal_rate_timestamp <= t_now
+		&& t_now - _nominal_rate_timestamp < timeout_us;
+		if (offboard_rate_active && offset_fresh && nominal_fresh) {
+			for (int i = 0; i < 3; ++i) {
+				if (PX4_ISFINITE(_offset_rate_sp.rate_offset[i])) {
+					offset_rate(i) = math::constrain(
+						_offset_rate_sp.rate_offset[i],
+						-1.0f, 1.0f);
+				}
+			}
+		} else if (!offboard_rate_active) {
+			// Clear compensation when leaving offboard rate mode
+			_offset_rate_sp = {};
 		}
 
 		// run the rate controller
@@ -216,8 +252,13 @@ MulticopterRateControl::Run()
 			}
 
 			// run rate controller
-			Vector3f torque_setpoint =
-				_rate_control.update(rates, _rates_setpoint, angular_accel, dt, _maybe_landed || _landed);
+			// Vector3f torque_setpoint =
+			// 	_rate_control.update(rates, _rates_setpoint, angular_accel, dt, _maybe_landed || _landed);
+			Vector3f torque_setpoint = _rate_control.update(
+							rates, _rates_setpoint,
+							angular_accel, dt,
+							_maybe_landed || _landed,
+							offset_rate);
 
 			// apply low-pass filtering on yaw axis to reduce high frequency torque caused by rotor acceleration
 			torque_setpoint(2) = _output_lpf_yaw.update(torque_setpoint(2), dt);
